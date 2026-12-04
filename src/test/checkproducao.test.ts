@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calcularDiasUteisAteHoje,
   calcularMatrizPendencias,
+  ehNomeDerivadoDeEmail,
   filtrarLancamentos,
   formatarDataBR,
   gerarCSVCompilado,
@@ -115,9 +116,13 @@ describe("CHECKprodução regras de negócio", () => {
   it("mostra só o primeiro nome no topo e nunca o endereço de e-mail", () => {
     expect(resolverPrimeiroNome("Jan Ribeiro", "j_rsilva@hotmail.com")).toBe("Jan");
     expect(resolverPrimeiroNome("  ana silva da costa  ", "ana@unidade.com.br")).toBe("Ana");
-    // nome ainda vazio ou salvo como e-mail: deriva do e-mail, sem mostrar o endereço
+    // nome ainda vazio, salvo como e-mail ou prefixo do e-mail: deriva sem exibir o endereço/prefixo bruto
     expect(resolverPrimeiroNome("", "ana.silva@unidade.com.br")).toBe("Ana");
+    expect(resolverPrimeiroNome("ana.silva", "ana.silva@unidade.com.br")).toBe("Ana");
     expect(resolverPrimeiroNome("j_rsilva@hotmail.com", "j_rsilva@hotmail.com")).toBe("Rsilva");
     expect(resolverPrimeiroNome("j_rsilva@hotmail.com", "j_rsilva@hotmail.com")).not.toContain("@");
+    expect(ehNomeDerivadoDeEmail("j_rsilva", "j_rsilva@hotmail.com")).toBe(true);
+    expect(ehNomeDerivadoDeEmail("J_rsilva", "j_rsilva@hotmail.com")).toBe(true);
+    expect(ehNomeDerivadoDeEmail("Jan Ribeiro", "j_rsilva@hotmail.com")).toBe(false);
   });
 });
