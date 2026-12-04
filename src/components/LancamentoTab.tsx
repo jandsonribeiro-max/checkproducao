@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   formatarDataBR,
   hojeISO,
+  resolverNomeProfissional,
   type Lancamento,
   type Procedimento,
   type Profissional,
@@ -78,7 +79,7 @@ export function LancamentoTab({
             </p>
           </div>
           <span className="rounded-full border border-primary/30 bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
-            Profissional: {perfil.nome} ({perfil.categoria})
+            Profissional: {resolverNomeProfissional(perfil.nome, perfil.email)} ({perfil.categoria})
           </span>
         </div>
 

@@ -5,6 +5,7 @@ import {
   filtrarLancamentos,
   formatarDataBR,
   gerarCSVCompilado,
+  resolverNomeProfissional,
   type Lancamento,
   type Profissional,
 } from "@/lib/checkproducao";
@@ -102,5 +103,11 @@ describe("CHECKprodução regras de negócio", () => {
     expect(csv.startsWith("\uFEFFData;Turno;Usuario_Prontuario;Procedimento;Profissional;Categoria\n")).toBe(true);
     expect(csv).toContain('"01/12/2026";"Diurno";"Prontuário ""104829""";"Consulta de Enfermagem";"Ana Silva";"Enfermeiro"');
     expect(formatarDataBR("2026-12-04")).toBe("04/12/2026");
+  });
+
+  it("usa o nome do Firestore e usa o e-mail completo (nunca o prefixo) como fallback provisório", () => {
+    expect(resolverNomeProfissional("  Jan Ribeiro  ", "j_rsilva@hotmail.com")).toBe("Jan Ribeiro");
+    expect(resolverNomeProfissional("", "j_rsilva@hotmail.com")).toBe("j_rsilva@hotmail.com");
+    expect(resolverNomeProfissional(undefined, "J_RSilva@Hotmail.com")).toBe("j_rsilva@hotmail.com");
   });
 });

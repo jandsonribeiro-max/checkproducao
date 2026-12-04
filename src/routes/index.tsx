@@ -24,7 +24,12 @@ import {
   updateProfissionalRole,
   upsertProfissional,
 } from "@/lib/api";
-import { mesAtualISO, type TabId } from "@/lib/checkproducao";
+import {
+  mesAtualISO,
+  resolverNomeProfissional,
+  type Profissional,
+  type TabId,
+} from "@/lib/checkproducao";
 import { LoginScreen } from "@/components/LoginScreen";
 import { LancamentoTab } from "@/components/LancamentoTab";
 import { CompiladoTab } from "@/components/CompiladoTab";
@@ -174,7 +179,8 @@ function CheckProducaoApp() {
                 CHECK<span className="text-primary">produção</span>
               </h1>
               <p className="text-xs text-muted-foreground">
-                {perfil.nome} • {perfil.categoria} ({perfil.role.toUpperCase()})
+                {resolverNomeProfissional(perfil.nome, perfil.email)} • {perfil.categoria} (
+                {perfil.role.toUpperCase()})
               </p>
             </div>
           </div>
@@ -268,14 +274,30 @@ function CheckProducaoApp() {
             profissionais={profissionaisQuery.data ?? []}
             procedimentos={procedimentosQuery.data ?? []}
             onSalvarProfissional={async (dados) => {
-              await upsertProfissional(dados);
-              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
-              await queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+              const atualizado = await upsertProfissional(dados);
+              if (atualizado.email === perfil.email) {
+                queryClient.setQueryData<Profissional>(["my-profile", user.uid], (prev) => ({
+                  ...(prev ?? atualizado),
+                  ...atualizado,
+                  user_id: prev?.user_id ?? user.uid,
+                }));
+              }
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["profissionais"] }),
+                queryClient.invalidateQueries({ queryKey: ["my-profile", user.uid] }),
+              ]);
             }}
             onAlterarRole={async (email, role) => {
               await updateProfissionalRole(email, role);
-              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
-              await queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+              if (email.trim().toLowerCase() === perfil.email) {
+                queryClient.setQueryData<Profissional>(["my-profile", user.uid], (prev) =>
+                  prev ? { ...prev, role } : prev,
+                );
+              }
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["profissionais"] }),
+                queryClient.invalidateQueries({ queryKey: ["my-profile", user.uid] }),
+              ]);
             }}
             onAdicionarProcedimento={async (nome) => {
               await createProcedimento(nome);

@@ -65,6 +65,12 @@ export function formatarDataBR(iso: string): string {
   return `${d ?? ""}/${m ?? ""}/${y ?? ""}`;
 }
 
+export function resolverNomeProfissional(nome: unknown, email: string): string {
+  const nomeLimpo = typeof nome === "string" ? nome.trim() : "";
+  if (nomeLimpo) return nomeLimpo;
+  return email.trim().toLowerCase();
+}
+
 export function filtrarLancamentos(
   lancamentos: Lancamento[],
   filtros: FiltrosCompilado,

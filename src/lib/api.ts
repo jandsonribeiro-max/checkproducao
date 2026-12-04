@@ -11,7 +11,14 @@ import {
   where,
 } from "firebase/firestore";
 import { EMAIL_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
-import type { AppRole, Lancamento, Procedimento, Profissional, Turno } from "./checkproducao";
+import {
+  resolverNomeProfissional,
+  type AppRole,
+  type Lancamento,
+  type Procedimento,
+  type Profissional,
+  type Turno,
+} from "./checkproducao";
 
 function parseRole(value: unknown): AppRole {
   if (value === "gerencial" || value === "adm" || value === "tecnico") return value;
@@ -25,7 +32,7 @@ function mapProfissional(id: string, raw: Record<string, unknown>): Profissional
     id,
     user_id: typeof raw["userId"] === "string" ? raw["userId"] : null,
     email,
-    nome: String(raw["nome"] ?? email.split("@")[0] ?? "Profissional"),
+    nome: resolverNomeProfissional(raw["nome"], email),
     categoria: String(raw["categoria"] ?? "Equipe Técnica"),
     cobrar_diario: cobrar !== false,
     role: parseRole(raw["role"]),
@@ -50,9 +57,23 @@ export async function ensureUserProfile(user: User): Promise<Profissional> {
     return mapProfissional(profSnap.id, data);
   }
 
+  const matchSnap = await getDocs(
+    query(collection(db, "profissionais"), where("email", "==", emailNorm)),
+  );
+  const existingDoc = matchSnap.docs[0];
+  if (existingDoc) {
+    const data = existingDoc.data() as Record<string, unknown>;
+    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") {
+      await setDoc(existingDoc.ref, { role: "gerencial", email: emailNorm }, { merge: true });
+      return mapProfissional(existingDoc.id, { ...data, role: "gerencial", email: emailNorm });
+    }
+    return mapProfissional(existingDoc.id, data);
+  }
+
   const roleInicial: AppRole = isGerencialPadrao ? "gerencial" : "tecnico";
+  const displayNameLimpo = user.displayName?.trim() ?? "";
   const novoPerfil = {
-    nome: user.displayName?.trim() || emailNorm.split("@")[0] || "Profissional",
+    ...(displayNameLimpo ? { nome: displayNameLimpo } : {}),
     categoria: roleInicial === "gerencial" ? "Gestão" : "Equipe Técnica",
     email: emailNorm,
     role: roleInicial,
@@ -140,20 +161,18 @@ export async function upsertProfissional(input: {
   categoria: string;
   role: AppRole;
   cobrarDiario: boolean;
-}): Promise<void> {
+}): Promise<Profissional> {
   const db = getFirebaseDb();
   const emailNorm = input.email.trim().toLowerCase();
-  await setDoc(
-    doc(db, "profissionais", emailNorm),
-    {
-      nome: input.nome.trim(),
-      categoria: input.categoria.trim(),
-      email: emailNorm,
-      role: input.role,
-      cobrarDiario: input.cobrarDiario,
-    },
-    { merge: true },
-  );
+  const payload = {
+    nome: input.nome.trim(),
+    categoria: input.categoria.trim(),
+    email: emailNorm,
+    role: input.role,
+    cobrarDiario: input.cobrarDiario,
+  };
+  await setDoc(doc(db, "profissionais", emailNorm), payload, { merge: true });
+  return mapProfissional(emailNorm, payload);
 }
 
 export async function updateProfissionalRole(email: string, role: AppRole): Promise<void> {
