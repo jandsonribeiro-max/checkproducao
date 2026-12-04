@@ -7,7 +7,6 @@ export function LoginScreen() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
@@ -16,7 +15,6 @@ export function LoginScreen() {
     if (!emailNorm || !senha) return;
 
     setErro(null);
-    setAviso(null);
     setCarregando(true);
 
     try {
@@ -26,11 +24,7 @@ export function LoginScreen() {
           password: senha,
         });
         if (error) {
-          setErro(
-            error.message.toLowerCase().includes("email not confirmed")
-              ? "Confirme seu e-mail antes de entrar no sistema."
-              : "E-mail ou senha inválidos.",
-          );
+          setErro("E-mail ou senha inválidos.");
         }
       } else {
         if (senha.length < 6) {
@@ -45,9 +39,15 @@ export function LoginScreen() {
         if (error) {
           setErro(error.message || "Não foi possível criar a conta.");
         } else if (!data.session) {
-          setAviso("Conta criada! Verifique sua caixa de entrada para confirmar o e-mail e depois faça login.");
-          setModo("login");
-          setSenha("");
+          const { error: signInError } = await supabase.auth.signInWithPassword({
+            email: emailNorm,
+            password: senha,
+          });
+          if (signInError) {
+            setErro("Conta criada, mas não foi possível entrar automaticamente. Tente fazer login.");
+            setModo("login");
+            setSenha("");
+          }
         }
       }
     } finally {
@@ -102,11 +102,6 @@ export function LoginScreen() {
           </div>
 
           {erro && <p className="text-xs text-danger-text">{erro}</p>}
-          {aviso && (
-            <p className="rounded-lg border border-primary/30 bg-accent px-3 py-2 text-xs text-accent-foreground">
-              {aviso}
-            </p>
-          )}
 
           <button type="submit" disabled={carregando} className="cp-btn-primary w-full">
             {carregando
@@ -123,7 +118,6 @@ export function LoginScreen() {
             onClick={() => {
               setModo(modo === "login" ? "cadastro" : "login");
               setErro(null);
-              setAviso(null);
             }}
             className="text-xs text-muted-foreground transition hover:text-primary cursor-pointer"
           >
