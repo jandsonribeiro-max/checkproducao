@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { User } from "@supabase/supabase-js";
+import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
   Calendar,
   CalendarDays,
@@ -11,14 +11,14 @@ import {
   TableProperties,
   Users,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { getFirebaseAuth } from "@/lib/firebase";
 import {
   createLancamento,
   createProcedimento,
   deleteLancamento,
   deleteProcedimento,
+  ensureUserProfile,
   fetchLancamentosMes,
-  fetchMyProfile,
   fetchProcedimentos,
   fetchProfissionais,
   updateProfissionalRole,
@@ -59,26 +59,17 @@ function CheckProducaoApp() {
   const [activeTab, setActiveTab] = useState<TabId>("lancamento");
 
   useEffect(() => {
-    let mounted = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!mounted) return;
-      setUser(data.user ?? null);
+    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (firebaseUser) => {
+      setUser(firebaseUser);
       setAuthReady(true);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      setAuthReady(true);
-    });
-    return () => {
-      mounted = false;
-      sub.subscription.unsubscribe();
-    };
+    return () => unsubscribe();
   }, []);
 
   const perfilQuery = useQuery({
-    queryKey: ["my-profile", user?.id],
-    queryFn: fetchMyProfile,
-    enabled: Boolean(user?.id),
+    queryKey: ["my-profile", user?.uid],
+    queryFn: () => ensureUserProfile(user!),
+    enabled: Boolean(user),
   });
 
   const perfil = perfilQuery.data ?? null;
@@ -114,7 +105,7 @@ function CheckProducaoApp() {
   async function handleLogout() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
+    await signOut(getFirebaseAuth());
     setActiveTab("lancamento");
   }
 
@@ -128,6 +119,28 @@ function CheckProducaoApp() {
 
   if (!user) {
     return <LoginScreen />;
+  }
+
+  if (perfilQuery.isError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background p-4 text-center">
+        <p className="text-sm text-danger-text">
+          Não foi possível carregar o perfil no Firestore. Verifique as regras de acesso e tente novamente.
+        </p>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => void perfilQuery.refetch()} className="cp-btn-primary">
+            Tentar novamente
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg border border-input bg-secondary px-4 py-2 text-xs font-semibold cursor-pointer"
+          >
+            Sair
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (perfilQuery.isLoading || !perfil) {
@@ -219,7 +232,7 @@ function CheckProducaoApp() {
             procedimentos={procedimentosQuery.data ?? []}
             meusLancamentos={meusLancamentos}
             onSalvar={async (dados) => {
-              await createLancamento({ ...dados, perfil, userId: user.id });
+              await createLancamento({ ...dados, perfil, userId: user.uid });
               if (dados.data.slice(0, 7) === mesRef) {
                 await queryClient.invalidateQueries({ queryKey: ["lancamentos", mesRef] });
               }

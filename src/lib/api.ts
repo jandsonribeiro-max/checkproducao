@@ -1,38 +1,109 @@
-import { supabase } from "@/integrations/supabase/client";
+import type { User } from "firebase/auth";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  where,
+} from "firebase/firestore";
+import { EMAIL_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
 import type { AppRole, Lancamento, Procedimento, Profissional, Turno } from "./checkproducao";
 
-export async function fetchMyProfile(): Promise<Profissional> {
-  const { data, error } = await supabase.rpc("get_my_profile");
-  if (error) throw error;
-  const row = data?.[0];
-  if (!row) throw new Error("Perfil profissional não encontrado.");
-  return row;
+function parseRole(value: unknown): AppRole {
+  if (value === "gerencial" || value === "adm" || value === "tecnico") return value;
+  return "tecnico";
+}
+
+function mapProfissional(id: string, raw: Record<string, unknown>): Profissional {
+  const email = String(raw["email"] ?? id).trim().toLowerCase();
+  const cobrar = raw["cobrarDiario"] ?? raw["cobrar_diario"];
+  return {
+    id,
+    user_id: typeof raw["userId"] === "string" ? raw["userId"] : null,
+    email,
+    nome: String(raw["nome"] ?? email.split("@")[0] ?? "Profissional"),
+    categoria: String(raw["categoria"] ?? "Equipe Técnica"),
+    cobrar_diario: cobrar !== false,
+    role: parseRole(raw["role"]),
+  };
+}
+
+export async function ensureUserProfile(user: User): Promise<Profissional> {
+  const db = getFirebaseDb();
+  const emailNorm = (user.email ?? "").trim().toLowerCase();
+  if (!emailNorm) throw new Error("Usuário autenticado sem e-mail válido.");
+
+  const profRef = doc(db, "profissionais", emailNorm);
+  const profSnap = await getDoc(profRef);
+  const isGerencialPadrao = emailNorm === EMAIL_GERENCIAL_PADRAO;
+
+  if (profSnap.exists()) {
+    const data = profSnap.data() as Record<string, unknown>;
+    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") {
+      await setDoc(profRef, { role: "gerencial", email: emailNorm }, { merge: true });
+      return mapProfissional(profSnap.id, { ...data, role: "gerencial", email: emailNorm });
+    }
+    return mapProfissional(profSnap.id, data);
+  }
+
+  const roleInicial: AppRole = isGerencialPadrao ? "gerencial" : "tecnico";
+  const novoPerfil = {
+    nome: user.displayName?.trim() || emailNorm.split("@")[0] || "Profissional",
+    categoria: roleInicial === "gerencial" ? "Gestão" : "Equipe Técnica",
+    email: emailNorm,
+    role: roleInicial,
+    cobrarDiario: roleInicial === "tecnico",
+  };
+  await setDoc(profRef, novoPerfil);
+  return mapProfissional(emailNorm, novoPerfil);
 }
 
 export async function fetchProcedimentos(): Promise<Procedimento[]> {
-  const { data, error } = await supabase
-    .from("procedimentos")
-    .select("id, nome")
-    .order("nome", { ascending: true });
-  if (error) throw error;
-  return data ?? [];
+  const db = getFirebaseDb();
+  const snap = await getDocs(collection(db, "procedimentos"));
+  return snap.docs
+    .map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return { id: d.id, nome: String(raw["nome"] ?? "") };
+    })
+    .filter((p) => p.nome.length > 0)
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
 export async function fetchLancamentosMes(mesRef: string): Promise<Lancamento[]> {
-  const { data, error } = await supabase
-    .from("lancamentos")
-    .select("*")
-    .eq("mes_ref", mesRef)
-    .order("data", { ascending: false })
-    .order("criado_em", { ascending: false });
-  if (error) throw error;
-  return data ?? [];
+  const db = getFirebaseDb();
+  const q = query(collection(db, "lancamentos"), where("mesRef", "==", mesRef));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        data: String(raw["data"] ?? ""),
+        mes_ref: String(raw["mesRef"] ?? raw["mes_ref"] ?? mesRef),
+        turno: String(raw["turno"] ?? ""),
+        usuario: String(raw["usuario"] ?? ""),
+        procedimento: String(raw["procedimento"] ?? ""),
+        profissional_user_id: String(raw["profissionalUserId"] ?? raw["profissional_user_id"] ?? ""),
+        profissional_email: String(raw["profissionalEmail"] ?? raw["profissional_email"] ?? "").toLowerCase(),
+        profissional_nome: String(raw["profissionalNome"] ?? raw["profissional_nome"] ?? ""),
+        categoria: String(raw["categoria"] ?? ""),
+        criado_em: String(raw["criadoEm"] ?? raw["criado_em"] ?? ""),
+      };
+    })
+    .sort((a, b) => b.data.localeCompare(a.data) || b.criado_em.localeCompare(a.criado_em));
 }
 
 export async function fetchProfissionais(): Promise<Profissional[]> {
-  const { data, error } = await supabase.rpc("list_profissionais_with_roles");
-  if (error) throw error;
-  return (data ?? []).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const db = getFirebaseDb();
+  const snap = await getDocs(collection(db, "profissionais"));
+  return snap.docs
+    .map((d) => mapProfissional(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
 export async function createLancamento(input: {
@@ -43,23 +114,24 @@ export async function createLancamento(input: {
   perfil: Profissional;
   userId: string;
 }): Promise<void> {
-  const { error } = await supabase.from("lancamentos").insert({
+  const db = getFirebaseDb();
+  await addDoc(collection(db, "lancamentos"), {
     data: input.data,
-    mes_ref: input.data.slice(0, 7),
+    mesRef: input.data.slice(0, 7),
     turno: input.turno,
     usuario: input.usuario.trim(),
     procedimento: input.procedimento,
-    profissional_user_id: input.userId,
-    profissional_email: input.perfil.email,
-    profissional_nome: input.perfil.nome,
+    profissionalUserId: input.userId,
+    profissionalEmail: input.perfil.email,
+    profissionalNome: input.perfil.nome,
     categoria: input.perfil.categoria,
+    criadoEm: new Date().toISOString(),
   });
-  if (error) throw error;
 }
 
 export async function deleteLancamento(id: string): Promise<void> {
-  const { error } = await supabase.from("lancamentos").delete().eq("id", id);
-  if (error) throw error;
+  const db = getFirebaseDb();
+  await deleteDoc(doc(db, "lancamentos", id));
 }
 
 export async function upsertProfissional(input: {
@@ -69,30 +141,33 @@ export async function upsertProfissional(input: {
   role: AppRole;
   cobrarDiario: boolean;
 }): Promise<void> {
-  const { error } = await supabase.rpc("upsert_profissional", {
-    p_email: input.email.trim().toLowerCase(),
-    p_nome: input.nome.trim(),
-    p_categoria: input.categoria.trim(),
-    p_role: input.role,
-    p_cobrar_diario: input.cobrarDiario,
-  });
-  if (error) throw error;
+  const db = getFirebaseDb();
+  const emailNorm = input.email.trim().toLowerCase();
+  await setDoc(
+    doc(db, "profissionais", emailNorm),
+    {
+      nome: input.nome.trim(),
+      categoria: input.categoria.trim(),
+      email: emailNorm,
+      role: input.role,
+      cobrarDiario: input.cobrarDiario,
+    },
+    { merge: true },
+  );
 }
 
 export async function updateProfissionalRole(email: string, role: AppRole): Promise<void> {
-  const { error } = await supabase.rpc("update_profissional_role", {
-    p_email: email,
-    p_role: role,
-  });
-  if (error) throw error;
+  const db = getFirebaseDb();
+  const emailNorm = email.trim().toLowerCase();
+  await setDoc(doc(db, "profissionais", emailNorm), { role }, { merge: true });
 }
 
 export async function createProcedimento(nome: string): Promise<void> {
-  const { error } = await supabase.from("procedimentos").insert({ nome: nome.trim() });
-  if (error) throw error;
+  const db = getFirebaseDb();
+  await addDoc(collection(db, "procedimentos"), { nome: nome.trim() });
 }
 
 export async function deleteProcedimento(id: string): Promise<void> {
-  const { error } = await supabase.from("procedimentos").delete().eq("id", id);
-  if (error) throw error;
+  const db = getFirebaseDb();
+  await deleteDoc(doc(db, "procedimentos", id));
 }

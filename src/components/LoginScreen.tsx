@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { ClipboardCheck } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { getFirebaseAuth } from "@/lib/firebase";
 
 export function LoginScreen() {
-  const [modo, setModo] = useState<"login" | "cadastro">("login");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -18,38 +18,9 @@ export function LoginScreen() {
     setCarregando(true);
 
     try {
-      if (modo === "login") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: emailNorm,
-          password: senha,
-        });
-        if (error) {
-          setErro("E-mail ou senha inválidos.");
-        }
-      } else {
-        if (senha.length < 6) {
-          setErro("A senha deve ter pelo menos 6 caracteres.");
-          return;
-        }
-        const { data, error } = await supabase.auth.signUp({
-          email: emailNorm,
-          password: senha,
-          options: { emailRedirectTo: window.location.origin },
-        });
-        if (error) {
-          setErro(error.message || "Não foi possível criar a conta.");
-        } else if (!data.session) {
-          const { error: signInError } = await supabase.auth.signInWithPassword({
-            email: emailNorm,
-            password: senha,
-          });
-          if (signInError) {
-            setErro("Conta criada, mas não foi possível entrar automaticamente. Tente fazer login.");
-            setModo("login");
-            setSenha("");
-          }
-        }
-      }
+      await signInWithEmailAndPassword(getFirebaseAuth(), emailNorm, senha);
+    } catch {
+      setErro("E-mail ou senha inválidos.");
     } finally {
       setCarregando(false);
     }
@@ -104,28 +75,9 @@ export function LoginScreen() {
           {erro && <p className="text-xs text-danger-text">{erro}</p>}
 
           <button type="submit" disabled={carregando} className="cp-btn-primary w-full">
-            {carregando
-              ? "Processando..."
-              : modo === "login"
-                ? "Entrar no Sistema"
-                : "Criar Conta"}
+            {carregando ? "Entrando..." : "Entrar no Sistema"}
           </button>
         </form>
-
-        <div className="mt-5 border-t border-border pt-4 text-center">
-          <button
-            type="button"
-            onClick={() => {
-              setModo(modo === "login" ? "cadastro" : "login");
-              setErro(null);
-            }}
-            className="text-xs text-muted-foreground transition hover:text-primary cursor-pointer"
-          >
-            {modo === "login"
-              ? "Primeiro acesso? Criar conta com e-mail institucional"
-              : "Já possui conta? Voltar para o login"}
-          </button>
-        </div>
       </div>
     </div>
   );

@@ -1,6 +1,4 @@
-import type { Database } from "@/integrations/supabase/types";
-
-export type AppRole = Database["public"]["Enums"]["app_role"];
+export type AppRole = "tecnico" | "adm" | "gerencial";
 export type Turno = "Diurno" | "Noturno";
 export type TabId = "lancamento" | "compilado" | "matriz" | "cadastros";
 
