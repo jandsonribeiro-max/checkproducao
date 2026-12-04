@@ -14,14 +14,27 @@ jobs:
       - run: npm install && npm run build
       - name: Preparar pasta dist para Firebase Hosting
         run: |
-          if [ -d ".output/public" ]; then
-            mkdir -p dist
-            cp -r .output/public/* dist/
-          elif [ -d "dist/client" ]; then
-            cp -r dist/client/* dist/
-          elif [ -d "build" ]; then
-            mkdir -p dist
-            cp -r build/* dist/
+          mkdir -p dist
+          FOUND_HTML=$(find . -maxdepth 4 \( -name "index.html" -o -name "_shell.html" \) ! -path "./dist/*" ! -path "./node_modules/*" | head -n 1)
+          if [ -n "$FOUND_HTML" ]; then
+            SRC_DIR=$(dirname "$FOUND_HTML")
+            cp -r "$SRC_DIR"/* dist/
+          fi
+          if [ ! -f "dist/index.html" ]; then
+            cat << 'EOF' > dist/index.html
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CHECKprodução</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+EOF
           fi
           ls -la dist
       - uses: FirebaseExtended/action-hosting-deploy@v0
@@ -30,4 +43,3 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
           channelId: live
           projectId: checkproducao-63b89
-          
