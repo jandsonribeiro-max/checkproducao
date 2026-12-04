@@ -1,23 +1,280 @@
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { User } from "@supabase/supabase-js";
+import {
+  Calendar,
+  CalendarDays,
+  ClipboardCheck,
+  LogOut,
+  PlusCircle,
+  TableProperties,
+  Users,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  createLancamento,
+  createProcedimento,
+  deleteLancamento,
+  deleteProcedimento,
+  fetchLancamentosMes,
+  fetchMyProfile,
+  fetchProcedimentos,
+  fetchProfissionais,
+  updateProfissionalRole,
+  upsertProfissional,
+} from "@/lib/api";
+import { mesAtualISO, type TabId } from "@/lib/checkproducao";
+import { LoginScreen } from "@/components/LoginScreen";
+import { LancamentoTab } from "@/components/LancamentoTab";
+import { CompiladoTab } from "@/components/CompiladoTab";
+import { MatrizTab } from "@/components/MatrizTab";
+import { CadastrosTab } from "@/components/CadastrosTab";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "CHECKprodução | Produção Diária & Monitoramento" },
+      {
+        name: "description",
+        content: "Sistema de lançamento diário de produção, compilado mensal, exportação CSV e matriz de pendências.",
+      },
+      { property: "og:title", content: "CHECKprodução | Produção Diária & Monitoramento" },
+      {
+        property: "og:description",
+        content: "Sistema de lançamento diário de produção, compilado mensal, exportação CSV e matriz de pendências.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: CheckProducaoApp,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function CheckProducaoApp() {
+  const queryClient = useQueryClient();
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [mesRef, setMesRef] = useState(() => mesAtualISO());
+  const [activeTab, setActiveTab] = useState<TabId>("lancamento");
+
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!mounted) return;
+      setUser(data.user ?? null);
+      setAuthReady(true);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setAuthReady(true);
+    });
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const perfilQuery = useQuery({
+    queryKey: ["my-profile", user?.id],
+    queryFn: fetchMyProfile,
+    enabled: Boolean(user?.id),
+  });
+
+  const perfil = perfilQuery.data ?? null;
+  const isGestao = perfil?.role === "adm" || perfil?.role === "gerencial";
+
+  const procedimentosQuery = useQuery({
+    queryKey: ["procedimentos"],
+    queryFn: fetchProcedimentos,
+    enabled: Boolean(perfil),
+  });
+
+  const lancamentosQuery = useQuery({
+    queryKey: ["lancamentos", mesRef],
+    queryFn: () => fetchLancamentosMes(mesRef),
+    enabled: Boolean(perfil),
+  });
+
+  const profissionaisQuery = useQuery({
+    queryKey: ["profissionais"],
+    queryFn: fetchProfissionais,
+    enabled: Boolean(perfil && isGestao),
+  });
+
+  const lancamentosMes = lancamentosQuery.data ?? [];
+  const meusLancamentos = useMemo(
+    () =>
+      perfil
+        ? lancamentosMes.filter((l) => l.profissional_email === perfil.email)
+        : [],
+    [lancamentosMes, perfil],
+  );
+
+  async function handleLogout() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await supabase.auth.signOut();
+    setActiveTab("lancamento");
+  }
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-xs text-muted-foreground">
+        Carregando CHECKprodução...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginScreen />;
+  }
+
+  if (perfilQuery.isLoading || !perfil) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-xs text-muted-foreground">
+        Carregando perfil...
+      </div>
+    );
+  }
+
+  const tabs: { id: TabId; label: string; icon: typeof PlusCircle; gestaoOnly?: boolean }[] = [
+    { id: "lancamento", label: "Lançamento Diário", icon: PlusCircle },
+    { id: "compilado", label: "Compilado Mensal & Exportação", icon: TableProperties, gestaoOnly: true },
+    { id: "matriz", label: "Matriz de Pendências", icon: CalendarDays, gestaoOnly: true },
+    { id: "cadastros", label: "Equipe & Procedimentos", icon: Users, gestaoOnly: true },
+  ];
+
+  const visibleTabs = tabs.filter((t) => !t.gestaoOnly || isGestao);
+  const currentTab: TabId = visibleTabs.some((t) => t.id === activeTab) ? activeTab : "lancamento";
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border bg-card">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <ClipboardCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold leading-tight">
+                CHECK<span className="text-primary">produção</span>
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                {perfil.nome} • {perfil.categoria} ({perfil.role.toUpperCase()})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 rounded-lg border border-input bg-background px-2.5 py-1.5">
+              <Calendar className="h-3.5 w-3.5 text-primary" />
+              <span className="text-xs text-muted-foreground">Mês Ref.:</span>
+              <input
+                type="month"
+                aria-label="Mês de Referência"
+                value={mesRef}
+                onChange={(e) => setMesRef(e.target.value)}
+                className="bg-transparent text-xs font-bold text-foreground focus:outline-none"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs transition hover:border-danger-border hover:bg-danger-surface hover:text-danger-text cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sair
+            </button>
+          </div>
+        </div>
+
+        <nav className="mx-auto flex max-w-7xl gap-6 overflow-x-auto border-t border-border/70 px-4">
+          {visibleTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = currentTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 py-3 text-xs transition cursor-pointer ${
+                  active
+                    ? "border-primary font-bold text-primary"
+                    : "border-transparent font-semibold text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6">
+        {currentTab === "lancamento" && (
+          <LancamentoTab
+            perfil={perfil}
+            procedimentos={procedimentosQuery.data ?? []}
+            meusLancamentos={meusLancamentos}
+            onSalvar={async (dados) => {
+              await createLancamento({ ...dados, perfil, userId: user.id });
+              if (dados.data.slice(0, 7) === mesRef) {
+                await queryClient.invalidateQueries({ queryKey: ["lancamentos", mesRef] });
+              }
+            }}
+          />
+        )}
+
+        {currentTab === "compilado" && isGestao && (
+          <CompiladoTab
+            role={perfil.role}
+            mesRef={mesRef}
+            lancamentosMes={lancamentosMes}
+            profissionais={profissionaisQuery.data ?? []}
+            procedimentos={procedimentosQuery.data ?? []}
+            onExcluir={async (id) => {
+              await deleteLancamento(id);
+              await queryClient.invalidateQueries({ queryKey: ["lancamentos", mesRef] });
+            }}
+          />
+        )}
+
+        {currentTab === "matriz" && isGestao && (
+          <MatrizTab
+            mesRef={mesRef}
+            profissionais={profissionaisQuery.data ?? []}
+            lancamentosMes={lancamentosMes}
+          />
+        )}
+
+        {currentTab === "cadastros" && isGestao && (
+          <CadastrosTab
+            roleAtual={perfil.role}
+            profissionais={profissionaisQuery.data ?? []}
+            procedimentos={procedimentosQuery.data ?? []}
+            onSalvarProfissional={async (dados) => {
+              await upsertProfissional(dados);
+              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
+              await queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+            }}
+            onAlterarRole={async (email, role) => {
+              await updateProfissionalRole(email, role);
+              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
+              await queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+            }}
+            onAdicionarProcedimento={async (nome) => {
+              await createProcedimento(nome);
+              await queryClient.invalidateQueries({ queryKey: ["procedimentos"] });
+            }}
+            onExcluirProcedimento={async (id) => {
+              await deleteProcedimento(id);
+              await queryClient.invalidateQueries({ queryKey: ["procedimentos"] });
+            }}
+          />
+        )}
+      </main>
     </div>
   );
 }

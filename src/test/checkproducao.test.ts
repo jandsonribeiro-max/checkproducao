@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  calcularDiasUteisAteHoje,
+  calcularMatrizPendencias,
+  filtrarLancamentos,
+  formatarDataBR,
+  gerarCSVCompilado,
+  type Lancamento,
+  type Profissional,
+} from "@/lib/checkproducao";
+
+const profAna: Profissional = {
+  id: "p1",
+  user_id: "u1",
+  email: "ana@unidade.com.br",
+  nome: "Ana Silva",
+  categoria: "Enfermeiro",
+  cobrar_diario: true,
+  role: "tecnico",
+};
+
+const profGestor: Profissional = {
+  id: "p2",
+  user_id: "u2",
+  email: "j_rsilva@hotmail.com",
+  nome: "Gestor",
+  categoria: "Gestão",
+  cobrar_diario: false,
+  role: "gerencial",
+};
+
+const lancamentos: Lancamento[] = [
+  {
+    id: "l1",
+    data: "2026-12-01",
+    mes_ref: "2026-12",
+    turno: "Diurno",
+    usuario: 'Prontuário "104829"',
+    procedimento: "Consulta de Enfermagem",
+    profissional_user_id: "u1",
+    profissional_email: "ana@unidade.com.br",
+    profissional_nome: "Ana Silva",
+    categoria: "Enfermeiro",
+    criado_em: "2026-12-01T10:00:00Z",
+  },
+  {
+    id: "l2",
+    data: "2026-12-02",
+    mes_ref: "2026-12",
+    turno: "Noturno",
+    usuario: "Maria Souza",
+    procedimento: "Acolhimento",
+    profissional_user_id: "u1",
+    profissional_email: "ana@unidade.com.br",
+    profissional_nome: "Ana Silva",
+    categoria: "Enfermeiro",
+    criado_em: "2026-12-02T22:00:00Z",
+  },
+];
+
+describe("CHECKprodução regras de negócio", () => {
+  it("calcula apenas dias úteis (Seg-Sex) até a data de hoje", () => {
+    // Dezembro 2026: 1=Ter, 2=Qua, 3=Qui, 4=Sex, 5=Sab, 6=Dom, 7=Seg
+    const dias = calcularDiasUteisAteHoje("2026-12", "2026-12-07");
+    expect(dias.map((d) => d.iso)).toEqual([
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-07",
+    ]);
+  });
+
+  it("identifica pendências diárias, alerta de hoje e ignora quem não tem cobrança diária", () => {
+    const res = calcularMatrizPendencias(
+      [profAna, profGestor],
+      lancamentos,
+      "2026-12",
+      "2026-12-03",
+      false,
+    );
+    expect(res.linhas).toHaveLength(1);
+    expect(res.linhas[0]?.prof.email).toBe("ana@unidade.com.br");
+    expect(res.linhas[0]?.diasPendentes).toBe(1);
+    expect(res.alertasHoje).toEqual(["Ana Silva"]);
+  });
+
+  it("filtra compilado por turno e trecho de prontuário/usuário", () => {
+    const filtrados = filtrarLancamentos(lancamentos, {
+      data: "",
+      turno: "Noturno",
+      profissionalEmail: "",
+      procedimento: "",
+      usuario: "maria",
+    });
+    expect(filtrados).toHaveLength(1);
+    expect(filtrados[0]?.id).toBe("l2");
+  });
+
+  it("gera CSV com BOM UTF-8, separador ponto-e-vírgula e datas no padrão BR", () => {
+    const csv = gerarCSVCompilado([lancamentos[0]!]);
+    expect(csv.startsWith("\uFEFFData;Turno;Usuario_Prontuario;Procedimento;Profissional;Categoria\n")).toBe(true);
+    expect(csv).toContain('"01/12/2026";"Diurno";"Prontuário ""104829""";"Consulta de Enfermagem";"Ana Silva";"Enfermeiro"');
+    expect(formatarDataBR("2026-12-04")).toBe("04/12/2026");
+  });
+});

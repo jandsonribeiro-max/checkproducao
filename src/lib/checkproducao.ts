@@ -1,0 +1,160 @@
+import type { Database } from "@/integrations/supabase/types";
+
+export type AppRole = Database["public"]["Enums"]["app_role"];
+export type Turno = "Diurno" | "Noturno";
+export type TabId = "lancamento" | "compilado" | "matriz" | "cadastros";
+
+export interface Profissional {
+  id: string;
+  user_id: string | null;
+  email: string;
+  nome: string;
+  categoria: string;
+  cobrar_diario: boolean;
+  role: AppRole;
+}
+
+export interface Procedimento {
+  id: string;
+  nome: string;
+}
+
+export interface Lancamento {
+  id: string;
+  data: string;
+  mes_ref: string;
+  turno: string;
+  usuario: string;
+  procedimento: string;
+  profissional_user_id: string;
+  profissional_email: string;
+  profissional_nome: string;
+  categoria: string;
+  criado_em: string;
+}
+
+export interface FiltrosCompilado {
+  data: string;
+  turno: string;
+  profissionalEmail: string;
+  procedimento: string;
+  usuario: string;
+}
+
+export interface DiaUtil {
+  dia: number;
+  iso: string;
+}
+
+export interface LinhaMatriz {
+  prof: Profissional;
+  diasPendentes: number;
+  celulas: { iso: string; qtd: number }[];
+}
+
+export function hojeISO(now: Date = new Date()): string {
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().split("T")[0] ?? "";
+}
+
+export function mesAtualISO(now: Date = new Date()): string {
+  return hojeISO(now).slice(0, 7);
+}
+
+export function formatarDataBR(iso: string): string {
+  if (!iso || !iso.includes("-")) return iso || "";
+  const [y, m, d] = iso.split("-");
+  return `${d ?? ""}/${m ?? ""}/${y ?? ""}`;
+}
+
+export function filtrarLancamentos(
+  lancamentos: Lancamento[],
+  filtros: FiltrosCompilado,
+): Lancamento[] {
+  const termoUser = filtros.usuario.trim().toLowerCase();
+  return lancamentos.filter((l) => {
+    if (filtros.data && l.data !== filtros.data) return false;
+    if (filtros.turno && l.turno !== filtros.turno) return false;
+    if (filtros.profissionalEmail && l.profissional_email !== filtros.profissionalEmail) return false;
+    if (filtros.procedimento && l.procedimento !== filtros.procedimento) return false;
+    if (termoUser && !l.usuario.toLowerCase().includes(termoUser)) return false;
+    return true;
+  });
+}
+
+export function calcularDiasUteisAteHoje(mesRef: string, hojeStr: string): DiaUtil[] {
+  const [anoStr, mesStr] = mesRef.split("-");
+  if (!anoStr || !mesStr) return [];
+  const ano = parseInt(anoStr, 10);
+  const mesIdx = parseInt(mesStr, 10) - 1;
+  if (Number.isNaN(ano) || Number.isNaN(mesIdx)) return [];
+
+  const totalDiasMes = new Date(ano, mesIdx + 1, 0).getDate();
+  const diasUteis: DiaUtil[] = [];
+
+  for (let dia = 1; dia <= totalDiasMes; dia++) {
+    const dow = new Date(ano, mesIdx, dia).getDay();
+    const iso = `${anoStr}-${mesStr}-${String(dia).padStart(2, "0")}`;
+    if (dow >= 1 && dow <= 5 && iso <= hojeStr) {
+      diasUteis.push({ dia, iso });
+    }
+  }
+  return diasUteis;
+}
+
+export function calcularMatrizPendencias(
+  profissionais: Profissional[],
+  lancamentosMes: Lancamento[],
+  mesRef: string,
+  hojeStr: string,
+  apenasPendentes: boolean,
+): { diasUteis: DiaUtil[]; linhas: LinhaMatriz[]; alertasHoje: string[] } {
+  const diasUteis = calcularDiasUteisAteHoje(mesRef, hojeStr);
+  const profsMonitorados = profissionais.filter((p) => p.cobrar_diario !== false);
+  const linhas: LinhaMatriz[] = [];
+  const alertasHoje: string[] = [];
+
+  for (const prof of profsMonitorados) {
+    let diasPendentes = 0;
+    const celulas = diasUteis.map((d) => {
+      const qtd = lancamentosMes.filter(
+        (l) => l.profissional_email === prof.email && l.data === d.iso,
+      ).length;
+      if (qtd === 0) {
+        diasPendentes++;
+        if (d.iso === hojeStr) alertasHoje.push(prof.nome);
+      }
+      return { iso: d.iso, qtd };
+    });
+
+    if (!apenasPendentes || diasPendentes > 0) {
+      linhas.push({ prof, diasPendentes, celulas });
+    }
+  }
+
+  return { diasUteis, linhas, alertasHoje };
+}
+
+export function gerarCSVCompilado(lancamentos: Lancamento[]): string {
+  const cabecalho = [
+    "Data",
+    "Turno",
+    "Usuario_Prontuario",
+    "Procedimento",
+    "Profissional",
+    "Categoria",
+  ];
+  const linhas = lancamentos.map((l) =>
+    [
+      formatarDataBR(l.data),
+      l.turno,
+      l.usuario,
+      l.procedimento,
+      l.profissional_nome || l.profissional_email,
+      l.categoria || "",
+    ]
+      .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+      .join(";"),
+  );
+  return "\uFEFF" + [cabecalho.join(";"), ...linhas].join("\n");
+}
