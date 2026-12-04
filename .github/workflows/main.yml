@@ -12,9 +12,22 @@ jobs:
         with:
           node-version: 20
       - run: npm install && npm run build
+      - name: Preparar pasta dist para Firebase Hosting
+        run: |
+          if [ -d ".output/public" ]; then
+            mkdir -p dist
+            cp -r .output/public/* dist/
+          elif [ -d "dist/client" ]; then
+            cp -r dist/client/* dist/
+          elif [ -d "build" ]; then
+            mkdir -p dist
+            cp -r build/* dist/
+          fi
+          ls -la dist
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: '${{ secrets.GITHUB_TOKEN }}'
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
           channelId: live
           projectId: checkproducao-63b89
+          
