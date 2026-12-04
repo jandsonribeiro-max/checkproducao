@@ -14,6 +14,7 @@ import {
   podeGerenciarAcessoProfissional,
   resolverNomeProfissional,
   resolverPrimeiroNome,
+  validarAlteracaoSenha,
   validarNovaSenha,
   type Lancamento,
   type Procedimento,
@@ -211,6 +212,14 @@ describe("CHECKprodução regras de negócio", () => {
     expect(validarNovaSenha("12345", "12345")).toContain("6 caracteres");
     expect(validarNovaSenha("123456", "654321")).toContain("não coincide");
     expect(validarNovaSenha("segura123", "segura123")).toBeNull();
+  });
+
+  it("valida alteração de senha exigindo senha atual, mínimo de 6 caracteres e senha diferente da atual", () => {
+    expect(validarAlteracaoSenha("", "nova123", "nova123")).toContain("senha atual");
+    expect(validarAlteracaoSenha("atual123", "atual123", "atual123")).toContain("diferente");
+    expect(validarAlteracaoSenha("atual123", "12345", "12345")).toContain("6 caracteres");
+    expect(validarAlteracaoSenha("atual123", "nova123", "outra123")).toContain("não coincide");
+    expect(validarAlteracaoSenha("atual123", "nova123", "nova123")).toBeNull();
   });
 
   it("restringe reset de senha e bloqueio ao perfil gerencial e impede auto-bloqueio", () => {

@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarDays,
   ClipboardCheck,
+  KeyRound,
   LogOut,
   PlusCircle,
   TableProperties,
@@ -37,6 +38,7 @@ import {
 } from "@/lib/checkproducao";
 import { LoginScreen } from "@/components/LoginScreen";
 import { AlterarSenhaPrimeiroLogin } from "@/components/AlterarSenhaPrimeiroLogin";
+import { AlterarSenhaModal } from "@/components/AlterarSenhaModal";
 import { LancamentoTab } from "@/components/LancamentoTab";
 import { CompiladoTab } from "@/components/CompiladoTab";
 import { MatrizTab } from "@/components/MatrizTab";
@@ -68,6 +70,7 @@ function CheckProducaoApp() {
   const [user, setUser] = useState<User | null>(null);
   const [mesRef, setMesRef] = useState(() => mesAtualISO());
   const [activeTab, setActiveTab] = useState<TabId>("lancamento");
+  const [modalSenhaAberto, setModalSenhaAberto] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (firebaseUser) => {
@@ -241,6 +244,14 @@ function CheckProducaoApp() {
             </label>
             <button
               type="button"
+              onClick={() => setModalSenhaAberto(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs transition hover:border-primary hover:text-primary cursor-pointer"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Alterar senha
+            </button>
+            <button
+              type="button"
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs transition hover:border-danger-border hover:bg-danger-surface hover:text-danger-text cursor-pointer"
             >
@@ -368,6 +379,10 @@ function CheckProducaoApp() {
           />
         )}
       </main>
+
+      {modalSenhaAberto && (
+        <AlterarSenhaModal onClose={() => setModalSenhaAberto(false)} />
+      )}
     </div>
   );
 }

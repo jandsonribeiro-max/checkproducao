@@ -157,6 +157,22 @@ export function validarNovaSenha(novaSenha: string, confirmacao: string): string
   return null;
 }
 
+export function validarAlteracaoSenha(
+  senhaAtual: string,
+  novaSenha: string,
+  confirmacao: string,
+): string | null {
+  if (!senhaAtual) {
+    return "Informe sua senha atual.";
+  }
+  const erroNova = validarNovaSenha(novaSenha, confirmacao);
+  if (erroNova) return erroNova;
+  if (novaSenha === senhaAtual) {
+    return "A nova senha deve ser diferente da senha atual.";
+  }
+  return null;
+}
+
 export function podeGerenciarAcessoProfissional(
   roleAtual: AppRole,
   emailAlvo: string,
