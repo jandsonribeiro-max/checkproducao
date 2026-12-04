@@ -71,6 +71,27 @@ export function resolverNomeProfissional(nome: unknown, email: string): string {
   return email.trim().toLowerCase();
 }
 
+function capitalizar(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+function derivarNomeDoEmail(email: string): string {
+  const prefixo = email.trim().toLowerCase().split("+")[0]?.split("@")[0] ?? "";
+  const partes = prefixo.split(/[^a-z\u00e0-\u00ff]+/).filter((p) => p.length >= 2);
+  const primeira = partes[0];
+  return primeira ? capitalizar(primeira) : capitalizar(prefixo);
+}
+
+// Exibe apenas o primeiro nome do profissional; nunca mostra o e-mail.
+export function resolverPrimeiroNome(nome: unknown, email: string): string {
+  const nomeLimpo = typeof nome === "string" ? nome.trim() : "";
+  if (nomeLimpo && !nomeLimpo.includes("@")) {
+    const [primeiro] = nomeLimpo.split(/\s+/);
+    return capitalizar(primeiro ?? nomeLimpo);
+  }
+  return derivarNomeDoEmail(email);
+}
+
 export function filtrarLancamentos(
   lancamentos: Lancamento[],
   filtros: FiltrosCompilado,

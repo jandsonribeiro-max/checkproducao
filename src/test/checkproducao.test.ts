@@ -6,6 +6,7 @@ import {
   formatarDataBR,
   gerarCSVCompilado,
   resolverNomeProfissional,
+  resolverPrimeiroNome,
   type Lancamento,
   type Profissional,
 } from "@/lib/checkproducao";
@@ -109,5 +110,14 @@ describe("CHECKprodução regras de negócio", () => {
     expect(resolverNomeProfissional("  Jan Ribeiro  ", "j_rsilva@hotmail.com")).toBe("Jan Ribeiro");
     expect(resolverNomeProfissional("", "j_rsilva@hotmail.com")).toBe("j_rsilva@hotmail.com");
     expect(resolverNomeProfissional(undefined, "J_RSilva@Hotmail.com")).toBe("j_rsilva@hotmail.com");
+  });
+
+  it("mostra só o primeiro nome no topo e nunca o endereço de e-mail", () => {
+    expect(resolverPrimeiroNome("Jan Ribeiro", "j_rsilva@hotmail.com")).toBe("Jan");
+    expect(resolverPrimeiroNome("  ana silva da costa  ", "ana@unidade.com.br")).toBe("Ana");
+    // nome ainda vazio ou salvo como e-mail: deriva do e-mail, sem mostrar o endereço
+    expect(resolverPrimeiroNome("", "ana.silva@unidade.com.br")).toBe("Ana");
+    expect(resolverPrimeiroNome("j_rsilva@hotmail.com", "j_rsilva@hotmail.com")).toBe("Rsilva");
+    expect(resolverPrimeiroNome("j_rsilva@hotmail.com", "j_rsilva@hotmail.com")).not.toContain("@");
   });
 });

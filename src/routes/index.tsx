@@ -26,7 +26,7 @@ import {
 } from "@/lib/api";
 import {
   mesAtualISO,
-  resolverNomeProfissional,
+  resolverPrimeiroNome,
   type Profissional,
   type TabId,
 } from "@/lib/checkproducao";
@@ -179,7 +179,7 @@ function CheckProducaoApp() {
                 CHECK<span className="text-primary">produção</span>
               </h1>
               <p className="text-xs text-muted-foreground">
-                {resolverNomeProfissional(perfil.nome, perfil.email)} • {perfil.categoria} (
+                {resolverPrimeiroNome(perfil.nome, perfil.email)} • {perfil.categoria} (
                 {perfil.role.toUpperCase()})
               </p>
             </div>

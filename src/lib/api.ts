@@ -10,7 +10,7 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { EMAIL_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
+import { EMAIL_GERENCIAL_PADRAO, NOME_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
 import {
   resolverNomeProfissional,
   type AppRole,
@@ -39,6 +39,22 @@ function mapProfissional(id: string, raw: Record<string, unknown>): Profissional
   };
 }
 
+// Nome real a gravar quando o documento ainda não tem um nome de verdade
+// (vazio, ou o e-mail salvo como nome).
+function nomeSalvoDisponivel(
+  rawNome: unknown,
+  email: string,
+  user: User,
+  isGerencialPadrao: boolean,
+): string {
+  const raw = typeof rawNome === "string" ? rawNome.trim() : "";
+  if (raw && raw.toLowerCase() !== email) return raw;
+  const displayName = user.displayName?.trim() ?? "";
+  if (displayName) return displayName;
+  if (isGerencialPadrao) return NOME_GERENCIAL_PADRAO;
+  return "";
+}
+
 export async function ensureUserProfile(user: User): Promise<Profissional> {
   const db = getFirebaseDb();
   const emailNorm = (user.email ?? "").trim().toLowerCase();
@@ -50,9 +66,13 @@ export async function ensureUserProfile(user: User): Promise<Profissional> {
 
   if (profSnap.exists()) {
     const data = profSnap.data() as Record<string, unknown>;
-    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") {
-      await setDoc(profRef, { role: "gerencial", email: emailNorm }, { merge: true });
-      return mapProfissional(profSnap.id, { ...data, role: "gerencial", email: emailNorm });
+    const patch: Record<string, unknown> = {};
+    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") patch["role"] = "gerencial";
+    const nomeSalvo = nomeSalvoDisponivel(data["nome"], emailNorm, user, isGerencialPadrao);
+    if (nomeSalvo) patch["nome"] = nomeSalvo;
+    if (Object.keys(patch).length > 0) {
+      await setDoc(profRef, { ...patch, email: emailNorm }, { merge: true });
+      return mapProfissional(profSnap.id, { ...data, ...patch, email: emailNorm });
     }
     return mapProfissional(profSnap.id, data);
   }
@@ -63,17 +83,21 @@ export async function ensureUserProfile(user: User): Promise<Profissional> {
   const existingDoc = matchSnap.docs[0];
   if (existingDoc) {
     const data = existingDoc.data() as Record<string, unknown>;
-    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") {
-      await setDoc(existingDoc.ref, { role: "gerencial", email: emailNorm }, { merge: true });
-      return mapProfissional(existingDoc.id, { ...data, role: "gerencial", email: emailNorm });
+    const patch: Record<string, unknown> = {};
+    if (isGerencialPadrao && parseRole(data["role"]) !== "gerencial") patch["role"] = "gerencial";
+    const nomeSalvo = nomeSalvoDisponivel(data["nome"], emailNorm, user, isGerencialPadrao);
+    if (nomeSalvo) patch["nome"] = nomeSalvo;
+    if (Object.keys(patch).length > 0) {
+      await setDoc(existingDoc.ref, { ...patch, email: emailNorm }, { merge: true });
+      return mapProfissional(existingDoc.id, { ...data, ...patch, email: emailNorm });
     }
     return mapProfissional(existingDoc.id, data);
   }
 
   const roleInicial: AppRole = isGerencialPadrao ? "gerencial" : "tecnico";
-  const displayNameLimpo = user.displayName?.trim() ?? "";
+  const nomeInicial = nomeSalvoDisponivel(undefined, emailNorm, user, isGerencialPadrao);
   const novoPerfil = {
-    ...(displayNameLimpo ? { nome: displayNameLimpo } : {}),
+    ...(nomeInicial ? { nome: nomeInicial } : {}),
     categoria: roleInicial === "gerencial" ? "Gestão" : "Equipe Técnica",
     email: emailNorm,
     role: roleInicial,

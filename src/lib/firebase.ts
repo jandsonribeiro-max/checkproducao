@@ -12,6 +12,7 @@ export const firebaseConfig = {
 } as const;
 
 export const EMAIL_GERENCIAL_PADRAO = "j_rsilva@hotmail.com";
+export const NOME_GERENCIAL_PADRAO = "Jan Ribeiro";
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
