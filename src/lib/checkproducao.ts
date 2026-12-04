@@ -106,6 +106,45 @@ export function normalizarCategoria(valor: string): string {
   return valor.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+export function normalizarChaveTexto(valor: string): string {
+  return valor
+    .trim()
+    .replace(/\s+/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+export function existeProcedimentoDuplicado(
+  procedimentos: Pick<Procedimento, "id" | "nome">[],
+  nome: string,
+  ignorarId?: string,
+): boolean {
+  const alvo = normalizarChaveTexto(nome);
+  if (!alvo) return false;
+  return procedimentos.some(
+    (p) => p.id !== ignorarId && normalizarChaveTexto(p.nome) === alvo,
+  );
+}
+
+export function encontrarDuplicidadeProfissional(
+  profissionais: Pick<Profissional, "id" | "email" | "nome">[],
+  dados: { email: string; nome: string },
+  ignorarEmail?: string,
+): "email" | "nome" | null {
+  const emailAlvo = dados.email.trim().toLowerCase();
+  const nomeAlvo = normalizarChaveTexto(dados.nome);
+  const ignorarNorm = ignorarEmail?.trim().toLowerCase();
+
+  for (const p of profissionais) {
+    const profEmail = p.email.trim().toLowerCase();
+    if (ignorarNorm && profEmail === ignorarNorm) continue;
+    if (emailAlvo && profEmail === emailAlvo) return "email";
+    if (nomeAlvo && normalizarChaveTexto(p.nome) === nomeAlvo) return "nome";
+  }
+  return null;
+}
+
 export function limparListaCategorias(categorias: string[]): string[] {
   const vistos = new Set<string>();
   const resultado: string[] = [];

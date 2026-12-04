@@ -3,6 +3,8 @@ import {
   calcularDiasUteisAteHoje,
   calcularMatrizPendencias,
   ehNomeDerivadoDeEmail,
+  encontrarDuplicidadeProfissional,
+  existeProcedimentoDuplicado,
   filtrarLancamentos,
   filtrarProcedimentosPorCategoria,
   formatarDataBR,
@@ -157,5 +159,44 @@ describe("CHECKprodução regras de negócio", () => {
       "Enfermeiro",
       "Psicólogo",
     ]);
+  });
+
+  it("impede duplicidade de procedimentos ignorando caixa, acentos e espaços", () => {
+    const procs: Procedimento[] = [
+      { id: "p1", nome: "Avaliação Psicológica", todas_categorias: true, categorias: [] },
+      { id: "p2", nome: "Acolhimento", todas_categorias: true, categorias: [] },
+    ];
+
+    expect(existeProcedimentoDuplicado(procs, "avaliacao   psicologica")).toBe(true);
+    expect(existeProcedimentoDuplicado(procs, "Avaliação Psicológica", "p1")).toBe(false);
+    expect(existeProcedimentoDuplicado(procs, "Acolhimento", "p1")).toBe(true);
+    expect(existeProcedimentoDuplicado(procs, "Visita Domiciliar")).toBe(false);
+  });
+
+  it("impede duplicidade de profissionais por e-mail ou nome e permite editar o próprio cadastro", () => {
+    const equipe = [profAna, profGestor];
+
+    expect(
+      encontrarDuplicidadeProfissional(equipe, { email: "ANA@unidade.com.br", nome: "Outro Nome" }),
+    ).toBe("email");
+    expect(
+      encontrarDuplicidadeProfissional(equipe, { email: "nova@unidade.com.br", nome: "  ana   silva " }),
+    ).toBe("nome");
+    // editar o próprio cadastro não acusa duplicidade consigo mesmo
+    expect(
+      encontrarDuplicidadeProfissional(
+        equipe,
+        { email: "ana@unidade.com.br", nome: "Ana Silva" },
+        "ana@unidade.com.br",
+      ),
+    ).toBeNull();
+    // editar tentando usar o nome de outro profissional é bloqueado
+    expect(
+      encontrarDuplicidadeProfissional(
+        equipe,
+        { email: "ana@unidade.com.br", nome: "Gestor" },
+        "ana@unidade.com.br",
+      ),
+    ).toBe("nome");
   });
 });

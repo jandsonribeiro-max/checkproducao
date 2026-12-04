@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  existeProcedimentoDuplicado,
   limparListaCategorias,
   normalizarCategoria,
   type Procedimento,
@@ -80,6 +81,11 @@ export function ProcedimentosCadastrosPanel({
   async function handleSalvarProc(e: FormEvent) {
     e.preventDefault();
     if (!procNome.trim()) return;
+
+    if (existeProcedimentoDuplicado(procedimentos, procNome, editandoId ?? undefined)) {
+      toast.error("Já existe um procedimento cadastrado com este nome.");
+      return;
+    }
 
     const extras = limparListaCategorias(novaCategoria.split(","));
     const catsFinais = todasCategorias

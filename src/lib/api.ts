@@ -13,6 +13,8 @@ import {
 import { EMAIL_GERENCIAL_PADRAO, NOME_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
 import {
   ehNomeDerivadoDeEmail,
+  encontrarDuplicidadeProfissional,
+  existeProcedimentoDuplicado,
   limparListaCategorias,
   resolverNomeProfissional,
   type AppRole,
@@ -201,9 +203,23 @@ export async function upsertProfissional(input: {
   categoria: string;
   role: AppRole;
   cobrarDiario: boolean;
+  editandoEmail?: string;
 }): Promise<Profissional> {
   const db = getFirebaseDb();
   const emailNorm = input.email.trim().toLowerCase();
+  const existentes = await fetchProfissionais();
+  const duplicado = encontrarDuplicidadeProfissional(
+    existentes,
+    { email: emailNorm, nome: input.nome },
+    input.editandoEmail,
+  );
+  if (duplicado === "email") {
+    throw new Error("Já existe um profissional cadastrado com este e-mail.");
+  }
+  if (duplicado === "nome") {
+    throw new Error("Já existe um profissional cadastrado com este nome.");
+  }
+
   const payload = {
     nome: input.nome.trim(),
     categoria: input.categoria.trim(),
@@ -227,6 +243,10 @@ export async function createProcedimento(input: {
   categorias: string[];
 }): Promise<void> {
   const db = getFirebaseDb();
+  const existentes = await fetchProcedimentos();
+  if (existeProcedimentoDuplicado(existentes, input.nome)) {
+    throw new Error("Já existe um procedimento cadastrado com este nome.");
+  }
   const categorias = input.todasCategorias ? [] : limparListaCategorias(input.categorias);
   await addDoc(collection(db, "procedimentos"), {
     nome: input.nome.trim(),
@@ -244,6 +264,10 @@ export async function updateProcedimento(
   },
 ): Promise<void> {
   const db = getFirebaseDb();
+  const existentes = await fetchProcedimentos();
+  if (existeProcedimentoDuplicado(existentes, input.nome, id)) {
+    throw new Error("Já existe outro procedimento cadastrado com este nome.");
+  }
   const categorias = input.todasCategorias ? [] : limparListaCategorias(input.categorias);
   await setDoc(
     doc(db, "procedimentos", id),
