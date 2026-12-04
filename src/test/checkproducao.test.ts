@@ -4,11 +4,14 @@ import {
   calcularMatrizPendencias,
   ehNomeDerivadoDeEmail,
   filtrarLancamentos,
+  filtrarProcedimentosPorCategoria,
   formatarDataBR,
   gerarCSVCompilado,
+  limparListaCategorias,
   resolverNomeProfissional,
   resolverPrimeiroNome,
   type Lancamento,
+  type Procedimento,
   type Profissional,
 } from "@/lib/checkproducao";
 
@@ -124,5 +127,35 @@ describe("CHECKprodução regras de negócio", () => {
     expect(ehNomeDerivadoDeEmail("j_rsilva", "j_rsilva@hotmail.com")).toBe(true);
     expect(ehNomeDerivadoDeEmail("J_rsilva", "j_rsilva@hotmail.com")).toBe(true);
     expect(ehNomeDerivadoDeEmail("Jan Ribeiro", "j_rsilva@hotmail.com")).toBe(false);
+  });
+
+  it("filtra procedimentos pela categoria do profissional ignorando caixa e espaços extras", () => {
+    const procs: Procedimento[] = [
+      { id: "1", nome: "Acolhimento", todas_categorias: true, categorias: [] },
+      { id: "2", nome: "Consulta de Enfermagem", todas_categorias: false, categorias: ["Enfermeiro"] },
+      { id: "3", nome: "Psicoterapia", todas_categorias: false, categorias: ["Psicólogo", "Terapeuta Ocupacional"] },
+    ];
+
+    const paraEnfermeiro = filtrarProcedimentosPorCategoria(procs, "  enfermeiro  ");
+    expect(paraEnfermeiro.map((p) => p.nome)).toEqual(["Acolhimento", "Consulta de Enfermagem"]);
+
+    const paraTo = filtrarProcedimentosPorCategoria(procs, "terapeuta   ocupacional");
+    expect(paraTo.map((p) => p.nome)).toEqual(["Acolhimento", "Psicoterapia"]);
+
+    const semVinculo = filtrarProcedimentosPorCategoria(
+      procs.filter((p) => !p.todas_categorias),
+      "Assistente Social",
+    );
+    expect(semVinculo).toEqual([]);
+
+    const excecaoGestao = filtrarProcedimentosPorCategoria(procs, "Gestão", true);
+    expect(excecaoGestao).toHaveLength(3);
+  });
+
+  it("limpa e remove duplicidades de categorias ignorando caixa e espaços", () => {
+    expect(limparListaCategorias(["  Enfermeiro ", "enfermeiro", "", "Psicólogo", "  Psicólogo  "])).toEqual([
+      "Enfermeiro",
+      "Psicólogo",
+    ]);
   });
 });

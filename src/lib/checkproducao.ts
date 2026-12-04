@@ -15,6 +15,8 @@ export interface Profissional {
 export interface Procedimento {
   id: string;
   nome: string;
+  todas_categorias: boolean;
+  categorias: string[];
 }
 
 export interface Lancamento {
@@ -98,6 +100,37 @@ export function resolverPrimeiroNome(nome: unknown, email: string): string {
     return capitalizar(primeiro ?? nomeLimpo);
   }
   return derivarNomeDoEmail(email);
+}
+
+export function normalizarCategoria(valor: string): string {
+  return valor.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function limparListaCategorias(categorias: string[]): string[] {
+  const vistos = new Set<string>();
+  const resultado: string[] = [];
+  for (const item of categorias) {
+    const limpo = item.trim().replace(/\s+/g, " ");
+    const chave = limpo.toLowerCase();
+    if (!limpo || vistos.has(chave)) continue;
+    vistos.add(chave);
+    resultado.push(limpo);
+  }
+  return resultado;
+}
+
+export function filtrarProcedimentosPorCategoria(
+  procedimentos: Procedimento[],
+  categoriaProfissional: string,
+  exibirTodos = false,
+): Procedimento[] {
+  if (exibirTodos) return procedimentos;
+  const catNorm = normalizarCategoria(categoriaProfissional);
+  return procedimentos.filter((p) => {
+    if (p.todas_categorias) return true;
+    if (!catNorm) return false;
+    return p.categorias.some((c) => normalizarCategoria(c) === catNorm);
+  });
 }
 
 export function filtrarLancamentos(

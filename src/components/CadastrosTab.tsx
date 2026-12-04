@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AppRole, Procedimento, Profissional } from "@/lib/checkproducao";
+import { ProcedimentosCadastrosPanel } from "./ProcedimentosCadastrosPanel";
 
 interface CadastrosTabProps {
   roleAtual: AppRole;
@@ -15,7 +15,12 @@ interface CadastrosTabProps {
     cobrarDiario: boolean;
   }) => Promise<void>;
   onAlterarRole: (email: string, role: AppRole) => Promise<void>;
-  onAdicionarProcedimento: (nome: string) => Promise<void>;
+  onSalvarProcedimento: (dados: {
+    id?: string;
+    nome: string;
+    todasCategorias: boolean;
+    categorias: string[];
+  }) => Promise<void>;
   onExcluirProcedimento: (id: string) => Promise<void>;
 }
 
@@ -25,7 +30,7 @@ export function CadastrosTab({
   procedimentos,
   onSalvarProfissional,
   onAlterarRole,
-  onAdicionarProcedimento,
+  onSalvarProcedimento,
   onExcluirProcedimento,
 }: CadastrosTabProps) {
   const [nome, setNome] = useState("");
@@ -34,9 +39,6 @@ export function CadastrosTab({
   const [role, setRole] = useState<AppRole>("tecnico");
   const [cobrarDiario, setCobrarDiario] = useState(true);
   const [salvandoProf, setSalvandoProf] = useState(false);
-
-  const [procNome, setProcNome] = useState("");
-  const [salvandoProc, setSalvandoProc] = useState(false);
 
   const isGerencial = roleAtual === "gerencial";
 
@@ -73,30 +75,6 @@ export function CadastrosTab({
       toast.success("Permissão atualizada.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao alterar permissão.");
-    }
-  }
-
-  async function handleAdicionarProc(e: FormEvent) {
-    e.preventDefault();
-    if (!procNome.trim()) return;
-    setSalvandoProc(true);
-    try {
-      await onAdicionarProcedimento(procNome.trim());
-      setProcNome("");
-      toast.success("Procedimento adicionado.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao adicionar procedimento.");
-    } finally {
-      setSalvandoProc(false);
-    }
-  }
-
-  async function handleExcluirProc(id: string) {
-    try {
-      await onExcluirProcedimento(id);
-      toast.success("Procedimento removido.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao excluir procedimento.");
     }
   }
 
@@ -188,48 +166,12 @@ export function CadastrosTab({
         </div>
       </div>
 
-      <div className="cp-panel space-y-4">
-        <h2 className="text-base font-bold">Procedimentos Monitorados</h2>
-        <form onSubmit={handleAdicionarProc} className="flex gap-2">
-          <input
-            type="text"
-            required
-            value={procNome}
-            onChange={(e) => setProcNome(e.target.value)}
-            placeholder="Nome ou código do procedimento..."
-            className="cp-input flex-1 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={salvandoProc}
-            className="rounded-lg bg-info px-4 py-2 text-xs font-bold text-info-foreground transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
-          >
-            Adicionar
-          </button>
-        </form>
-
-        <div className="max-h-80 divide-y divide-border overflow-y-auto pt-2">
-          {procedimentos.length === 0 ? (
-            <p className="py-2 text-xs text-muted-foreground">
-              Nenhum procedimento cadastrado ainda.
-            </p>
-          ) : (
-            procedimentos.map((p) => (
-              <div key={p.id} className="flex items-center justify-between py-2 text-xs">
-                <span>{p.nome}</span>
-                <button
-                  type="button"
-                  onClick={() => handleExcluirProc(p.id)}
-                  aria-label={`Excluir procedimento ${p.nome}`}
-                  className="text-danger-text transition hover:opacity-80 cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      <ProcedimentosCadastrosPanel
+        profissionais={profissionais}
+        procedimentos={procedimentos}
+        onSalvarProcedimento={onSalvarProcedimento}
+        onExcluirProcedimento={onExcluirProcedimento}
+      />
     </section>
   );
 }

@@ -21,6 +21,7 @@ import {
   fetchLancamentosMes,
   fetchProcedimentos,
   fetchProfissionais,
+  updateProcedimento,
   updateProfissionalRole,
   upsertProfissional,
 } from "@/lib/api";
@@ -299,8 +300,12 @@ function CheckProducaoApp() {
                 queryClient.invalidateQueries({ queryKey: ["my-profile", user.uid] }),
               ]);
             }}
-            onAdicionarProcedimento={async (nome) => {
-              await createProcedimento(nome);
+            onSalvarProcedimento={async ({ id, nome, todasCategorias, categorias }) => {
+              if (id) {
+                await updateProcedimento(id, { nome, todasCategorias, categorias });
+              } else {
+                await createProcedimento({ nome, todasCategorias, categorias });
+              }
               await queryClient.invalidateQueries({ queryKey: ["procedimentos"] });
             }}
             onExcluirProcedimento={async (id) => {

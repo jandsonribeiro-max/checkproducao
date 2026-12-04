@@ -1,7 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, Check } from "lucide-react";
 import { toast } from "sonner";
 import {
+  filtrarProcedimentosPorCategoria,
   formatarDataBR,
   hojeISO,
   resolverPrimeiroNome,
@@ -34,11 +35,30 @@ export function LancamentoTab({
   const [usuario, setUsuario] = useState("");
   const [buscaProc, setBuscaProc] = useState("");
   const [procedimento, setProcedimento] = useState("");
+  const [exibirTodos, setExibirTodos] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const usuarioRef = useRef<HTMLInputElement>(null);
 
+  const podeExibirTodos = perfil.role === "gerencial" || perfil.role === "adm";
+  const procedimentosAutorizados = useMemo(
+    () =>
+      filtrarProcedimentosPorCategoria(
+        procedimentos,
+        perfil.categoria,
+        podeExibirTodos && exibirTodos,
+      ),
+    [procedimentos, perfil.categoria, podeExibirTodos, exibirTodos],
+  );
+  const semProcedimentosAutorizados = procedimentosAutorizados.length === 0;
+
+  useEffect(() => {
+    if (procedimento && !procedimentosAutorizados.some((p) => p.nome === procedimento)) {
+      setProcedimento("");
+    }
+  }, [procedimento, procedimentosAutorizados]);
+
   const termo = buscaProc.trim().toLowerCase();
-  const procedimentosFiltrados = procedimentos.filter((p) =>
+  const procedimentosFiltrados = procedimentosAutorizados.filter((p) =>
     p.nome.toLowerCase().includes(termo),
   );
 
@@ -51,8 +71,18 @@ export function LancamentoTab({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (semProcedimentosAutorizados) {
+      toast.error(
+        `Não há procedimentos autorizados para a categoria "${perfil.categoria}". Configure o vínculo em Equipe & Procedimentos.`,
+      );
+      return;
+    }
     if (!data || !turno || !usuario.trim() || !procedimento) {
       toast.error("Preencha todos os campos do lançamento.");
+      return;
+    }
+    if (!procedimentosAutorizados.some((p) => p.nome === procedimento)) {
+      toast.error("Selecione um procedimento autorizado para a sua categoria.");
       return;
     }
     setSalvando(true);
@@ -82,6 +112,21 @@ export function LancamentoTab({
             Profissional: {resolverPrimeiroNome(perfil.nome, perfil.email)} ({perfil.categoria})
           </span>
         </div>
+
+        {semProcedimentosAutorizados && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2 rounded-xl border border-danger-border bg-danger-surface p-3 text-xs text-danger-text"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <strong>Nenhum procedimento autorizado para a categoria "{perfil.categoria}".</strong>{" "}
+              Não é possível enviar lançamentos até que um procedimento seja vinculado a esta
+              categoria em <strong>Equipe &amp; Procedimentos</strong>.
+              {podeExibirTodos && " Para exceções, ative \"Exibir todos os procedimentos\" abaixo."}
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div>
@@ -131,34 +176,53 @@ export function LancamentoTab({
           </div>
 
           <div className="md:col-span-3">
-            <label htmlFor="lanc-procedimento" className="mb-1 block text-xs font-semibold text-foreground/85">
-              Procedimento (Busca Rápida)
-            </label>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="lanc-procedimento" className="text-xs font-semibold text-foreground/85">
+                Procedimento (Busca Rápida)
+              </label>
+              {podeExibirTodos && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={exibirTodos}
+                    onChange={(e) => setExibirTodos(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  <span>Exibir todos os procedimentos</span>
+                </label>
+              )}
+            </div>
             <input
               id="lanc-busca-proc"
               type="text"
               value={buscaProc}
+              disabled={semProcedimentosAutorizados}
               onChange={(e) => setBuscaProc(e.target.value)}
               placeholder="Digite para filtrar o procedimento..."
-              className="cp-input mb-2 py-1.5 text-xs"
+              className="cp-input mb-2 py-1.5 text-xs disabled:opacity-50"
             />
             <select
               id="lanc-procedimento"
               required
+              disabled={semProcedimentosAutorizados}
               value={procedimento}
               onChange={(e) => setProcedimento(e.target.value)}
-              className="cp-input"
+              className="cp-input disabled:opacity-50"
             >
-              <option value="">Selecione um procedimento...</option>
+              <option value="">
+                {semProcedimentosAutorizados
+                  ? "Nenhum procedimento autorizado para sua categoria"
+                  : "Selecione um procedimento..."}
+              </option>
               {procedimentosFiltrados.map((p) => (
                 <option key={p.id} value={p.nome}>
                   {p.nome}
                 </option>
               ))}
             </select>
-            {procedimentos.length > 0 && (
+            {procedimentosAutorizados.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {procedimentos.slice(0, 5).map((p) => (
+                {procedimentosAutorizados.slice(0, 5).map((p) => (
                   <button
                     key={p.id}
                     type="button"
@@ -173,7 +237,11 @@ export function LancamentoTab({
           </div>
 
           <div className="flex items-end">
-            <button type="submit" disabled={salvando} className="cp-btn-primary w-full">
+            <button
+              type="submit"
+              disabled={salvando || semProcedimentosAutorizados}
+              className="cp-btn-primary w-full"
+            >
               <Check className="h-4 w-4" />
               {salvando ? "Salvando..." : "Salvar Lançamento"}
             </button>

@@ -13,6 +13,7 @@ import {
 import { EMAIL_GERENCIAL_PADRAO, NOME_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
 import {
   ehNomeDerivadoDeEmail,
+  limparListaCategorias,
   resolverNomeProfissional,
   type AppRole,
   type Lancamento,
@@ -116,7 +117,19 @@ export async function fetchProcedimentos(): Promise<Procedimento[]> {
   return snap.docs
     .map((d) => {
       const raw = d.data() as Record<string, unknown>;
-      return { id: d.id, nome: String(raw["nome"] ?? "") };
+      const rawCats = Array.isArray(raw["categorias"])
+        ? raw["categorias"].filter((c): c is string => typeof c === "string")
+        : [];
+      const categorias = limparListaCategorias(rawCats);
+      const todasRaw = raw["todasCategorias"] ?? raw["todas_categorias"];
+      const todas_categorias =
+        typeof todasRaw === "boolean" ? todasRaw : categorias.length === 0;
+      return {
+        id: d.id,
+        nome: String(raw["nome"] ?? "").trim(),
+        todas_categorias,
+        categorias: todas_categorias ? [] : categorias,
+      };
     })
     .filter((p) => p.nome.length > 0)
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -208,9 +221,39 @@ export async function updateProfissionalRole(email: string, role: AppRole): Prom
   await setDoc(doc(db, "profissionais", emailNorm), { role }, { merge: true });
 }
 
-export async function createProcedimento(nome: string): Promise<void> {
+export async function createProcedimento(input: {
+  nome: string;
+  todasCategorias: boolean;
+  categorias: string[];
+}): Promise<void> {
   const db = getFirebaseDb();
-  await addDoc(collection(db, "procedimentos"), { nome: nome.trim() });
+  const categorias = input.todasCategorias ? [] : limparListaCategorias(input.categorias);
+  await addDoc(collection(db, "procedimentos"), {
+    nome: input.nome.trim(),
+    todasCategorias: input.todasCategorias,
+    categorias,
+  });
+}
+
+export async function updateProcedimento(
+  id: string,
+  input: {
+    nome: string;
+    todasCategorias: boolean;
+    categorias: string[];
+  },
+): Promise<void> {
+  const db = getFirebaseDb();
+  const categorias = input.todasCategorias ? [] : limparListaCategorias(input.categorias);
+  await setDoc(
+    doc(db, "procedimentos", id),
+    {
+      nome: input.nome.trim(),
+      todasCategorias: input.todasCategorias,
+      categorias,
+    },
+    { merge: true },
+  );
 }
 
 export async function deleteProcedimento(id: string): Promise<void> {
