@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
+  Ban,
   Calendar,
   CalendarDays,
   ClipboardCheck,
@@ -13,11 +14,14 @@ import {
 } from "lucide-react";
 import { getFirebaseAuth } from "@/lib/firebase";
 import {
+  atualizarBloqueioProfissional,
   createLancamento,
   createProcedimento,
   deleteLancamento,
   deleteProcedimento,
+  deleteProfissional,
   ensureUserProfile,
+  enviarResetSenhaProfissional,
   fetchLancamentosMes,
   fetchProcedimentos,
   fetchProfissionais,
@@ -32,6 +36,7 @@ import {
   type TabId,
 } from "@/lib/checkproducao";
 import { LoginScreen } from "@/components/LoginScreen";
+import { AlterarSenhaPrimeiroLogin } from "@/components/AlterarSenhaPrimeiroLogin";
 import { LancamentoTab } from "@/components/LancamentoTab";
 import { CompiladoTab } from "@/components/CompiladoTab";
 import { MatrizTab } from "@/components/MatrizTab";
@@ -80,23 +85,24 @@ function CheckProducaoApp() {
 
   const perfil = perfilQuery.data ?? null;
   const isGestao = perfil?.role === "adm" || perfil?.role === "gerencial";
+  const acessoLiberado = Boolean(perfil && !perfil.bloqueado && !perfil.deve_alterar_senha);
 
   const procedimentosQuery = useQuery({
     queryKey: ["procedimentos"],
     queryFn: fetchProcedimentos,
-    enabled: Boolean(perfil),
+    enabled: acessoLiberado,
   });
 
   const lancamentosQuery = useQuery({
     queryKey: ["lancamentos", mesRef],
     queryFn: () => fetchLancamentosMes(mesRef),
-    enabled: Boolean(perfil),
+    enabled: acessoLiberado,
   });
 
   const profissionaisQuery = useQuery({
     queryKey: ["profissionais"],
     queryFn: fetchProfissionais,
-    enabled: Boolean(perfil && isGestao),
+    enabled: Boolean(acessoLiberado && isGestao),
   });
 
   const lancamentosMes = lancamentosQuery.data ?? [];
@@ -154,6 +160,41 @@ function CheckProducaoApp() {
       <div className="flex min-h-screen items-center justify-center bg-background text-xs text-muted-foreground">
         Carregando perfil...
       </div>
+    );
+  }
+
+  if (perfil.bloqueado) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md space-y-4 rounded-2xl border border-danger-border bg-card p-8 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-danger-surface text-danger-text">
+            <Ban className="h-6 w-6" />
+          </div>
+          <h1 className="text-lg font-bold">Acesso bloqueado</h1>
+          <p className="text-xs text-muted-foreground">
+            Seu acesso ao CHECKprodução foi bloqueado pela gestão. Entre em contato com o perfil
+            gerencial para reativação.
+          </p>
+          <button type="button" onClick={handleLogout} className="cp-btn-primary w-full">
+            Sair
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (perfil.deve_alterar_senha) {
+    return (
+      <AlterarSenhaPrimeiroLogin
+        perfil={perfil}
+        onConcluir={async () => {
+          queryClient.setQueryData<Profissional>(["my-profile", user.uid], (prev) =>
+            prev ? { ...prev, deve_alterar_senha: false } : prev,
+          );
+          await queryClient.invalidateQueries({ queryKey: ["my-profile", user.uid] });
+        }}
+        onSair={handleLogout}
+      />
     );
   }
 
@@ -272,6 +313,7 @@ function CheckProducaoApp() {
         {currentTab === "cadastros" && isGestao && (
           <CadastrosTab
             roleAtual={perfil.role}
+            emailAtual={perfil.email}
             profissionais={profissionaisQuery.data ?? []}
             procedimentos={procedimentosQuery.data ?? []}
             onSalvarProfissional={async (dados) => {
@@ -299,6 +341,17 @@ function CheckProducaoApp() {
                 queryClient.invalidateQueries({ queryKey: ["profissionais"] }),
                 queryClient.invalidateQueries({ queryKey: ["my-profile", user.uid] }),
               ]);
+            }}
+            onResetarSenha={async (email) => {
+              await enviarResetSenhaProfissional(email);
+            }}
+            onAlternarBloqueio={async (prof, bloqueado) => {
+              await atualizarBloqueioProfissional(prof.id, bloqueado);
+              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
+            }}
+            onExcluirProfissional={async (prof) => {
+              await deleteProfissional(prof.id);
+              await queryClient.invalidateQueries({ queryKey: ["profissionais"] });
             }}
             onSalvarProcedimento={async ({ id, nome, todasCategorias, categorias }) => {
               if (id) {

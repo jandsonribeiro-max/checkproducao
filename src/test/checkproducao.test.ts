@@ -10,8 +10,11 @@ import {
   formatarDataBR,
   gerarCSVCompilado,
   limparListaCategorias,
+  podeExcluirProfissional,
+  podeGerenciarAcessoProfissional,
   resolverNomeProfissional,
   resolverPrimeiroNome,
+  validarNovaSenha,
   type Lancamento,
   type Procedimento,
   type Profissional,
@@ -25,6 +28,8 @@ const profAna: Profissional = {
   categoria: "Enfermeiro",
   cobrar_diario: true,
   role: "tecnico",
+  bloqueado: false,
+  deve_alterar_senha: false,
 };
 
 const profGestor: Profissional = {
@@ -35,6 +40,8 @@ const profGestor: Profissional = {
   categoria: "Gestão",
   cobrar_diario: false,
   role: "gerencial",
+  bloqueado: false,
+  deve_alterar_senha: false,
 };
 
 const lancamentos: Lancamento[] = [
@@ -198,5 +205,61 @@ describe("CHECKprodução regras de negócio", () => {
         "ana@unidade.com.br",
       ),
     ).toBe("nome");
+  });
+
+  it("valida nova senha do primeiro login exigindo mínimo de 6 caracteres e confirmação igual", () => {
+    expect(validarNovaSenha("12345", "12345")).toContain("6 caracteres");
+    expect(validarNovaSenha("123456", "654321")).toContain("não coincide");
+    expect(validarNovaSenha("segura123", "segura123")).toBeNull();
+  });
+
+  it("restringe reset de senha e bloqueio ao perfil gerencial e impede auto-bloqueio", () => {
+    expect(
+      podeGerenciarAcessoProfissional("gerencial", "ana@unidade.com.br", "j_rsilva@hotmail.com"),
+    ).toEqual({ podeResetarSenha: true, podeAlterarBloqueio: true });
+
+    expect(
+      podeGerenciarAcessoProfissional("gerencial", "J_RSilva@hotmail.com", "j_rsilva@hotmail.com"),
+    ).toEqual({ podeResetarSenha: true, podeAlterarBloqueio: false });
+
+    expect(
+      podeGerenciarAcessoProfissional("adm", "ana@unidade.com.br", "adm@unidade.com.br"),
+    ).toEqual({ podeResetarSenha: false, podeAlterarBloqueio: false });
+  });
+
+  it("exclui profissionais bloqueados da Matriz de Pendências", () => {
+    const profBloqueado: Profissional = {
+      ...profAna,
+      id: "p3",
+      email: "bloqueado@unidade.com.br",
+      nome: "Carlos Bloqueado",
+      bloqueado: true,
+    };
+    const res = calcularMatrizPendencias(
+      [profAna, profBloqueado],
+      lancamentos,
+      "2026-12",
+      "2026-12-03",
+      false,
+    );
+    expect(res.linhas.map((l) => l.prof.email)).toEqual(["ana@unidade.com.br"]);
+  });
+
+  it("impede auto-exclusão e impede administrativo de excluir gerencial", () => {
+    expect(
+      podeExcluirProfissional("gerencial", "tecnico", "ana@unidade.com.br", "j_rsilva@hotmail.com"),
+    ).toBe(true);
+    expect(
+      podeExcluirProfissional("gerencial", "gerencial", "j_rsilva@hotmail.com", "j_rsilva@hotmail.com"),
+    ).toBe(false);
+    expect(
+      podeExcluirProfissional("adm", "tecnico", "ana@unidade.com.br", "adm@unidade.com.br"),
+    ).toBe(true);
+    expect(
+      podeExcluirProfissional("adm", "gerencial", "j_rsilva@hotmail.com", "adm@unidade.com.br"),
+    ).toBe(false);
+    expect(
+      podeExcluirProfissional("tecnico", "tecnico", "outro@unidade.com.br", "ana@unidade.com.br"),
+    ).toBe(false);
   });
 });

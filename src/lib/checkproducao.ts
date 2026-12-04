@@ -10,6 +10,8 @@ export interface Profissional {
   categoria: string;
   cobrar_diario: boolean;
   role: AppRole;
+  bloqueado: boolean;
+  deve_alterar_senha: boolean;
 }
 
 export interface Procedimento {
@@ -145,6 +147,42 @@ export function encontrarDuplicidadeProfissional(
   return null;
 }
 
+export function validarNovaSenha(novaSenha: string, confirmacao: string): string | null {
+  if (!novaSenha || novaSenha.trim().length < 6) {
+    return "A nova senha deve ter pelo menos 6 caracteres.";
+  }
+  if (novaSenha !== confirmacao) {
+    return "A confirmação da senha não coincide.";
+  }
+  return null;
+}
+
+export function podeGerenciarAcessoProfissional(
+  roleAtual: AppRole,
+  emailAlvo: string,
+  emailAtual: string,
+): { podeResetarSenha: boolean; podeAlterarBloqueio: boolean } {
+  const isGerencial = roleAtual === "gerencial";
+  const ehProprioUsuario =
+    emailAlvo.trim().toLowerCase() === emailAtual.trim().toLowerCase();
+  return {
+    podeResetarSenha: isGerencial,
+    podeAlterarBloqueio: isGerencial && !ehProprioUsuario,
+  };
+}
+
+export function podeExcluirProfissional(
+  roleAtual: AppRole,
+  roleAlvo: AppRole,
+  emailAlvo: string,
+  emailAtual: string,
+): boolean {
+  if (emailAlvo.trim().toLowerCase() === emailAtual.trim().toLowerCase()) return false;
+  if (roleAtual === "gerencial") return true;
+  if (roleAtual === "adm") return roleAlvo !== "gerencial";
+  return false;
+}
+
 export function limparListaCategorias(categorias: string[]): string[] {
   const vistos = new Set<string>();
   const resultado: string[] = [];
@@ -215,7 +253,9 @@ export function calcularMatrizPendencias(
   apenasPendentes: boolean,
 ): { diasUteis: DiaUtil[]; linhas: LinhaMatriz[]; alertasHoje: string[] } {
   const diasUteis = calcularDiasUteisAteHoje(mesRef, hojeStr);
-  const profsMonitorados = profissionais.filter((p) => p.cobrar_diario !== false);
+  const profsMonitorados = profissionais.filter(
+    (p) => p.cobrar_diario !== false && !p.bloqueado,
+  );
   const linhas: LinhaMatriz[] = [];
   const alertasHoje: string[] = [];
 

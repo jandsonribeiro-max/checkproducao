@@ -1,4 +1,10 @@
-import type { User } from "firebase/auth";
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  updatePassword,
+  type User,
+} from "firebase/auth";
 import {
   addDoc,
   collection,
@@ -10,7 +16,12 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { EMAIL_GERENCIAL_PADRAO, NOME_GERENCIAL_PADRAO, getFirebaseDb } from "./firebase";
+import {
+  EMAIL_GERENCIAL_PADRAO,
+  NOME_GERENCIAL_PADRAO,
+  getFirebaseAuth,
+  getFirebaseDb,
+} from "./firebase";
 import {
   ehNomeDerivadoDeEmail,
   encontrarDuplicidadeProfissional,
@@ -32,6 +43,7 @@ function parseRole(value: unknown): AppRole {
 function mapProfissional(id: string, raw: Record<string, unknown>): Profissional {
   const email = String(raw["email"] ?? id).trim().toLowerCase();
   const cobrar = raw["cobrarDiario"] ?? raw["cobrar_diario"];
+  const deveAlterar = raw["deveAlterarSenha"] ?? raw["deve_alterar_senha"];
   return {
     id,
     user_id: typeof raw["userId"] === "string" ? raw["userId"] : null,
@@ -40,6 +52,8 @@ function mapProfissional(id: string, raw: Record<string, unknown>): Profissional
     categoria: String(raw["categoria"] ?? "Equipe Técnica"),
     cobrar_diario: cobrar !== false,
     role: parseRole(raw["role"]),
+    bloqueado: raw["bloqueado"] === true,
+    deve_alterar_senha: deveAlterar !== false,
   };
 }
 
@@ -108,6 +122,8 @@ export async function ensureUserProfile(user: User): Promise<Profissional> {
     email: emailNorm,
     role: roleInicial,
     cobrarDiario: roleInicial === "tecnico",
+    bloqueado: false,
+    deveAlterarSenha: true,
   };
   await setDoc(profRef, novoPerfil);
   return mapProfissional(emailNorm, novoPerfil);
@@ -220,21 +236,66 @@ export async function upsertProfissional(input: {
     throw new Error("Já existe um profissional cadastrado com este nome.");
   }
 
-  const payload = {
+  const existente = existentes.find((p) => p.email === emailNorm);
+  const payload: Record<string, unknown> = {
     nome: input.nome.trim(),
     categoria: input.categoria.trim(),
     email: emailNorm,
     role: input.role,
     cobrarDiario: input.cobrarDiario,
+    ...(input.editandoEmail ? {} : { bloqueado: false, deveAlterarSenha: true }),
   };
   await setDoc(doc(db, "profissionais", emailNorm), payload, { merge: true });
-  return mapProfissional(emailNorm, payload);
+  return mapProfissional(emailNorm, {
+    ...payload,
+    bloqueado: input.editandoEmail ? (existente?.bloqueado ?? false) : false,
+    deveAlterarSenha: input.editandoEmail ? (existente?.deve_alterar_senha ?? false) : true,
+  });
 }
 
 export async function updateProfissionalRole(email: string, role: AppRole): Promise<void> {
   const db = getFirebaseDb();
   const emailNorm = email.trim().toLowerCase();
   await setDoc(doc(db, "profissionais", emailNorm), { role }, { merge: true });
+}
+
+export async function marcarPrimeiroLoginConcluido(docId: string): Promise<void> {
+  const db = getFirebaseDb();
+  await setDoc(doc(db, "profissionais", docId), { deveAlterarSenha: false }, { merge: true });
+}
+
+export async function alterarSenhaUsuarioAtual(
+  novaSenha: string,
+  senhaAtual?: string,
+): Promise<void> {
+  const auth = getFirebaseAuth();
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error("Sessão inválida. Faça login novamente.");
+  }
+  if (senhaAtual) {
+    const cred = EmailAuthProvider.credential(user.email, senhaAtual);
+    await reauthenticateWithCredential(user, cred);
+  }
+  await updatePassword(user, novaSenha);
+}
+
+export async function enviarResetSenhaProfissional(email: string): Promise<void> {
+  const auth = getFirebaseAuth();
+  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+}
+
+export async function atualizarBloqueioProfissional(
+  docId: string,
+  bloqueado: boolean,
+): Promise<void> {
+  const db = getFirebaseDb();
+  await setDoc(doc(db, "profissionais", docId), { bloqueado }, { merge: true });
+}
+
+export async function deleteProfissional(docId: string): Promise<void> {
+  const db = getFirebaseDb();
+  await deleteDoc(doc(db, "profissionais", docId));
 }
 
 export async function createProcedimento(input: {
